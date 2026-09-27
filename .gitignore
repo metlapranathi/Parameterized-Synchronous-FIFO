@@ -1,0 +1,12 @@
+# Simulation executable
+sim/fifo_sim
+
+# Generated waveform
+sim/fifo_wave.vcd
+
+# Backup files
+*.backup
+
+# Editor temporary files
+*.swp
+*~
