@@ -19,8 +19,6 @@ The project includes:
 
 This README is intentionally detailed. It is both the **GitHub documentation** for the project and a **study/interview document** for understanding how the FIFO works internally.
 
----
-
 ## Table of Contents
 
 1. [Project Overview](#1-project-overview)
