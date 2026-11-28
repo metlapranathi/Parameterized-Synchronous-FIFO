@@ -1,9 +1,7 @@
-# Parameterized Synchronous FIFO
-
-A beginner-friendly but interview-oriented SystemVerilog implementation of a **parameterized synchronous FIFO (First-In, First-Out)** with configurable data width and depth.
+Parameterized Synchronous FIFO
+A beginner-friendly but interview-oriented SystemVerilog implementation of a parameterized synchronous FIFO (First-In, First-Out) with configurable data width and depth.
 
 The project includes:
-
 - Parameterized FIFO RTL
 - Separate read and write pointers
 - Occupancy counter
@@ -14,79 +12,70 @@ The project includes:
 - Directed corner-case verification
 - 1000-cycle randomized verification
 - Reference-model scoreboard
-- GTKWave waveform analysis
-- Practical verification screenshots
-
-This README is intentionally detailed. It is both the **GitHub documentation** for the project and a **study/interview document** for understanding how the FIFO works internally.
-
-## Table of Contents
-
-1. [Project Overview](#1-project-overview)
-2. [What Is a FIFO?](#2-what-is-a-fifo)
-3. [Why FIFOs Are Used](#3-why-fifos-are-used)
-4. [Project Goal](#4-project-goal)
-5. [What Does Synchronous FIFO Mean?](#5-what-does-synchronous-fifo-mean)
-6. [Synchronous vs Asynchronous FIFO](#6-synchronous-vs-asynchronous-fifo)
-7. [FIFO Architecture](#7-fifo-architecture)
-8. [FIFO Memory](#8-fifo-memory)
-9. [Write Pointer](#9-write-pointer)
-10. [Read Pointer](#10-read-pointer)
-11. [Why Two Pointers Are Required](#11-why-two-pointers-are-required)
-12. [Occupancy Counter](#12-occupancy-counter)
-13. [Parameterized Width Calculation](#13-parameterized-width-calculation)
-14. [Empty Logic](#14-empty-logic)
-15. [Full Logic](#15-full-logic)
-16. [Accepted Write and Accepted Read](#16-accepted-write-and-accepted-read)
-17. [Normal Write Operation](#17-normal-write-operation)
-18. [Normal Read Operation](#18-normal-read-operation)
-19. [FIFO Ordering](#19-fifo-ordering)
-20. [Underflow Protection](#20-underflow-protection)
-21. [Overflow Protection](#21-overflow-protection)
-22. [Simultaneous Read and Write](#22-simultaneous-read-and-write)
-23. [Pointer Wraparound](#23-pointer-wraparound)
-24. [Reset Design](#24-reset-design)
-25. [Nonblocking Assignments](#25-nonblocking-assignments)
-26. [Complete RTL Operation](#26-complete-rtl-operation)
-27. [Verification Philosophy](#27-verification-philosophy)
-28. [Testbench Structure](#28-testbench-structure)
-29. [Directed Verification Tests](#29-directed-verification-tests)
-30. [Randomized Verification](#30-randomized-verification)
-31. [Reference Model and Scoreboard](#31-reference-model-and-scoreboard)
-32. [Why Pre-State Matters](#32-why-pre-state-matters)
-33. [Final Drain](#33-final-drain)
-34. [GTKWave Analysis](#34-gtkwave-analysis)
-35. [Verification Results](#35-verification-results)
-36. [Project Directory](#36-project-directory)
-37. [Tools Used](#37-tools-used)
-38. [How to Run the Project](#38-how-to-run-the-project)
-39. [Interview Questions](#39-interview-questions)
-40. [Key Design Lessons](#40-key-design-lessons)
-41. [Project Limitations](#41-project-limitations)
-42. [Future Improvements](#42-future-improvements)
-43. [Resume Description](#43-resume-description)
-44. [30-Second Interview Explanation](#44-30-second-interview-explanation)
-45. [Detailed Interview Explanation](#45-detailed-interview-explanation)
-46. [Final Project Status](#46-final-project-status)
-# 1. Project Overview
-
-This project implements a **parameterized synchronous FIFO** using SystemVerilog.
+- VCD waveform generation for each tested configuration
+- A separate project study and interview guide
+The README describes the project implementation and how to reproduce the simulations. For the detailed RTL walkthrough, scoreboard explanation, worked examples, and interview preparation, see [FIFO_Project_Study_Guide.md](FIFO_Project_Study_Guide.md). GTKWave inspection and screenshots are still pending and are not claimed as completed.
+Table of Contents
+1. Project Overview
+2. What Is a FIFO?
+3. Why FIFOs Are Used
+4. Project Goal
+5. What Does Synchronous FIFO Mean?
+6. Synchronous vs Asynchronous FIFO
+7. FIFO Architecture
+8. FIFO Memory
+9. Write Pointer
+10. Read Pointer
+11. Why Two Pointers Are Required
+12. Occupancy Counter
+13. Parameterized Width Calculation
+14. Empty Logic
+15. Full Logic
+16. Accepted Write and Accepted Read
+17. Normal Write Operation
+18. Normal Read Operation
+19. FIFO Ordering
+20. Underflow Protection
+21. Overflow Protection
+22. Simultaneous Read and Write
+23. Pointer Wraparound
+24. Reset Design
+25. Nonblocking Assignments
+26. Complete RTL Operation
+27. Verification Philosophy
+28. Testbench Structure
+29. Directed Verification Tests
+30. Randomized Verification
+31. Reference Model and Scoreboard
+32. Why Pre-State Matters
+33. Final Drain
+34. GTKWave Analysis
+35. Verification Results
+36. Project Directory
+37. Tools Used
+38. How to Run the Project
+39. Interview Questions
+40. Key Design Lessons
+41. Project Limitations
+42. Future Improvements
+43. Resume Description
+44. 30-Second Interview Explanation
+45. Detailed Interview Explanation
+46. Final Project Status
+1. Project Overview
+This project implements a parameterized synchronous FIFO using SystemVerilog.
 
 FIFO stands for:
 
-**First-In, First-Out**
+First-In, First-Out
 
 The basic rule is:
-
-> The first piece of data written into the FIFO must be the first piece of data read from it.
+The first piece of data written into the FIFO must be the first piece of data read from it.
 
 The FIFO is parameterized, meaning the same RTL design can be configured for different:
-
 - Data widths
 - FIFO depths
-
 For example:
-
-```text
 DATA_WIDTH = 8
 DEPTH      = 8
 
@@ -1068,15 +1057,15 @@ This combination is useful because directed tests target known difficult situati
 The testbench contains:
 
 Clock generation
-Reset generation
+Reset generation with assertion/deassertion away from the active sampling edge
 FIFO instantiation
 Directed tests
 Randomized test
-Reference queue
-Scoreboard
-Error counters
-VCD waveform dumping
-Final PASS/FAIL reporting
+Reference queue and pre-edge acceptance model
+Post-edge status/count/pointer checks during random traffic
+A common check task and one global error counter
+VCD waveform dumping with configuration-specific filenames
+Per-test PASS/FAIL reporting and a final global PASS/FAIL result
 
 The testbench is located at:
 
@@ -1087,40 +1076,24 @@ The DUT is:
 rtl/sync_fifo.sv
 29. Directed Verification Tests
 
-The testbench includes tests for:
+The current testbench reports the following directed test phases:
 
-Reset
-Basic write
-FIFO ordering
-Empty flag
-Read while empty
-Full flag
-Write while full
-Full-to-empty
-Simultaneous read/write
-Empty simultaneous read/write
-Full simultaneous read/write
+1. Reset test
+2. Basic write/read ordering test
+3. Reset while nonempty test
+4. Read while empty test (also checks output and read-pointer hold)
+5. Fill, overflow protection, wraparound, and drain test
+6. Partial simultaneous read/write test (runs only when DEPTH >= 3)
+7. Empty simultaneous read/write test
+8. Full simultaneous read/write test
 
-These tests intentionally target boundary conditions.
+At DEPTH=1, the partial simultaneous test is intentionally skipped because the test scenario requires at least three entries. The skip is reported explicitly and does not count as a test failure.
 
 30. Randomized Verification
 
-After the directed tests, the testbench performs a randomized verification phase.
+The testbench executes 1000 randomized cycles for every parameter configuration. During each cycle, it generates read/write requests and input data. The scoreboard predicts acceptance using the pre-edge reference queue, compares accepted read data, updates the model by popping before pushing, and checks post-edge queue capacity, full/empty flags, the DUT count, and read/write pointer ranges.
 
-The randomized section executes:
-
-1000 random cycles
-
-During each cycle, read and write requests are generated.
-
-The scoreboard independently determines whether those operations should actually be accepted.
-
-This is much stronger than simply checking whether:
-
-full == expected_full
-empty == expected_empty
-
-because the scoreboard also verifies actual data ordering.
+After the 1000 cycles, the testbench drains the remaining reference queue and checks each returned word. The final result includes all directed checks, randomized checks, and final-drain checks through one global error counter.
 
 31. Reference Model and Scoreboard
 
@@ -1146,15 +1119,11 @@ DUT:
 Reference model:
     expected data = expected_queue[0]
 
-The testbench compares:
+Before each active edge, the testbench predicts accepted reads and writes from the pre-edge reference-queue occupancy. For an accepted read, it saves the expected front item and compares it with the DUT's registered output after the edge. It then pops the read item before pushing a newly accepted write.
 
-DUT data_out
+During every randomized cycle, the testbench also checks the post-edge `empty` and `full` flags against the updated queue, compares the DUT's internal `count` with the queue size, checks that both pointers remain within the valid address range, and confirms that the reference queue never exceeds the configured depth.
 
-against:
-
-expected_queue[0]
-
-If they differ, the DUT has produced the wrong data.
+The reference queue—not DUT internal state—determines the expected acceptance behavior. Internal DUT state is checked only as an additional consistency/debug check.
 
 32. Why Pre-State Matters
 
@@ -1203,81 +1172,61 @@ Read pointer
 Data ordering
 Count
 Empty flag
-34. GTKWave Analysis
+34. VCD Waveform Generation and GTKWave Inspection
 
-The project generates:
+The testbench generates a VCD waveform for each configuration. The filename is selected in the testbench:
 
-sim/fifo_wave.vcd
+- Default configuration, DATA_WIDTH=8 and DEPTH=8: `sim/fifo_wave.vcd`
+- DATA_WIDTH=8 and DEPTH=5: `sim/fifo_wave_d5_w8.vcd`
+- DATA_WIDTH=16 and DEPTH=5: `sim/fifo_wave_d5_w16.vcd`
+- DATA_WIDTH=8 and DEPTH=1: `sim/fifo_wave_d1_w8.vcd`
 
-GTKWave can be opened using:
+For example, open the non-power-of-two depth-five waveform with:
 
-GDK_BACKEND=x11 gtkwave sim/fifo_wave.vcd
+```bash
+GDK_BACKEND=x11 gtkwave sim/fifo_wave_d5_w8.vcd
+Useful signals to inspect are clk, rst, wr_en, rd_en, data_in, data_out, full, empty, dut.do_read, dut.do_write, dut.wr_ptr, dut.rd_ptr, and dut.count.
 
-The waveform is useful for visually confirming the relationship between:
+The VCD files have been generated by the simulation runs. Visual inspection in GTKWave and screenshot capture have not yet been completed, so this README does not claim waveform analysis as a completed verification activity. When inspecting the waveform, focus on pointer wraparound at depth five, read/write acceptance at empty and full, and count behavior during simultaneous accepted operations.
+35. Verified Simulation Results
+The following results were reported by the completed Icarus Verilog runs:
+DATA_WIDTH	DEPTH	Randomized cycles	Reported errors	Result
+8	8	1000	0	PASS
+8	5	1000	0	PASS
+16	5	1000	0	PASS
+8	1	1000	0	PASS
 
-clk
-rst
-wr_en
-rd_en
-data_in
-data_out
-full
-empty
 
-and the internal FIFO behavior.
+Each configuration passed the applicable directed tests and the 1000-cycle randomized scoreboard followed by a final drain. At DEPTH=1, the partial simultaneous read/write test was intentionally skipped because that scenario requires DEPTH >= 3. The other simultaneous-operation tests ran and passed.
 
-35. Verification Results
-
-The final clean simulation produced:
-
-[PASS] Reset test
-[PASS] Basic write test
-[PASS] FIFO ordering test
-[PASS] Empty flag test
-
-[PASS] Read while empty test
-[PASS] Full flag test
-[PASS] Write while full test
-[PASS] Full-to-empty test
-[PASS] Simultaneous read/write test
-[PASS] Empty simultaneous read/write test
-[PASS] Full simultaneous read/write test
-[PASS] Randomized scoreboard test
-
-[PASS] ALL TESTS PASSED
-
-The randomized test covered:
-
-1000 random cycles
-
-The final testbench completed successfully.
-
+The current testbench reports these directed phases:
+- Reset
+- Basic write/read ordering
+- Reset while nonempty
+- Read while empty, including output and read-pointer hold
+- Fill, overflow protection, pointer wraparound, and drain
+- Partial simultaneous read/write (DEPTH >= 3 only)
+- Empty simultaneous read/write
+- Full simultaneous read/write
+- 1000-cycle randomized reference-model scoreboard and final drain
+The final [PASS] ALL TESTS PASSED message is printed only when the global error counter is zero. Any accumulated error causes the testbench to terminate with $fatal.
 36. Project Directory
-
 The project is organized as:
-
 Parameterized_FIFO/
-│
 ├── rtl/
 │   └── sync_fifo.sv
-│
 ├── tb/
 │   └── fifo_tb.sv
-│
 ├── sim/
-│   ├── fifo_sim
-│   ├── fifo_wave.vcd
-│   └── waveform screenshots
-│
+│   ├── fifo_sim*                 # Compiled simulation outputs
+│   ├── fifo_wave.vcd             # DATA_WIDTH=8, DEPTH=8
+│   ├── fifo_wave_d5_w8.vcd       # DATA_WIDTH=8, DEPTH=5
+│   ├── fifo_wave_d5_w16.vcd      # DATA_WIDTH=16, DEPTH=5
+│   └── fifo_wave_d1_w8.vcd       # DATA_WIDTH=8, DEPTH=1
 ├── README.md
-└── interview.txt
-
-Generated simulation files can be excluded from version control using .gitignore.
-
-The waveform screenshots are useful project evidence and can be retained in the GitHub repository.
-
+└── FIFO_Project_Study_Guide.md
+The waveform filenames above match the completed simulation outputs. GTKWave screenshots have not yet been captured. Generated simulator executables are local build outputs and generally should not be committed unless there is a specific reason to include them.
 37. Tools Used
-
 The project was developed using:
 
 HDL
@@ -1293,32 +1242,28 @@ Version Control
 Git
 38. How to Run the Project
 
-From the project directory:
-
+Run the commands from the project root in the OSS CAD Suite environment. Create the simulation directory first if it does not exist.
 cd /mnt/c/Users/prana/OneDrive/Desktop/RTL_Interview_Prep/Parameterized_FIFO
-
-Activate the OSS CAD Suite:
-
 oss
-
-Compile:
-
-iverilog -g2012 -o sim/fifo_sim rtl/sync_fifo.sv tb/fifo_tb.sv
-
-Run:
-
+mkdir -p sim
+Default configuration (DATA_WIDTH=8, DEPTH=8):
+iverilog -g2012 -s fifo_tb -o sim/fifo_sim rtl/sync_fifo.sv tb/fifo_tb.sv
 vvp sim/fifo_sim
+Non-power-of-two depth (DATA_WIDTH=8, DEPTH=5):
+iverilog -g2012 -s fifo_tb -P fifo_tb.DEPTH=5 -o sim/fifo_sim_d5 rtl/sync_fifo.sv tb/fifo_tb.sv
+vvp sim/fifo_sim_d5
+Different data width and non-power-of-two depth (DATA_WIDTH=16, DEPTH=5):
+iverilog -g2012 -s fifo_tb -P fifo_tb.DEPTH=5 -P fifo_tb.DATA_WIDTH=16 -o sim/fifo_sim_d5_w16 rtl/sync_fifo.sv tb/fifo_tb.sv
+vvp sim/fifo_sim_d5_w16
+Minimum depth (DATA_WIDTH=8, DEPTH=1):
+iverilog -g2012 -s fifo_tb -P fifo_tb.DEPTH=1 -o sim/fifo_sim_d1 rtl/sync_fifo.sv tb/fifo_tb.sv
+vvp sim/fifo_sim_d1
+For each run, the expected overall result is [PASS] ALL TESTS PASSED with zero total errors. At DEPTH=1, the testbench also prints [SKIP] Partial simultaneous test requires DEPTH >= 3; that is an intentional conditional skip, not a failure.
 
-Expected final result:
-
-[PASS] ALL TESTS PASSED
-
-To view the waveform:
-
-GDK_BACKEND=x11 gtkwave sim/fifo_wave.vcd
+To inspect a generated waveform later, for example:
+GDK_BACKEND=x11 gtkwave sim/fifo_wave_d5_w8.vcd
 39. Interview Questions
-Q1. What is a FIFO?
-
+    Q1. What is a FIFO?
 A FIFO is a First-In, First-Out storage structure in which the first accepted data item is the first item returned.
 
 Q2. Why are read and write pointers required?
@@ -1466,50 +1411,34 @@ Asynchronous FIFO version
 CDC verification
 
 These are future extensions and are not claimed as completed parts of this project.
-
 40. Key Design Lessons
-
 The most important concepts learned from this project are:
-
 1. FIFO behavior is more than memory
-
 The memory only stores data.
 
 The pointers and control logic determine which data is valid and when it can be accessed.
-
 2. Full and empty are boundary conditions
-
 Most FIFO bugs occur around:
 
 empty
 full
 
 and transitions into and out of those states.
-
 3. Simultaneous operations require careful reasoning
-
 A read and write can occur during the same clock cycle.
 
 The count must remain unchanged when both are accepted.
-
 4. Parameterization requires careful width handling
-
 A design that works for:
 
 DEPTH = 8
 
 should also be designed carefully for non-power-of-two depths.
-
 5. Verification must model the DUT's real acceptance rules
-
 Requests and accepted operations are not always the same.
-
 6. Randomized testing becomes much more powerful with a reference model
-
 The scoreboard verifies actual data ordering rather than only control signals.
-
 41. Project Limitations
-
 This project intentionally focuses on a synchronous FIFO.
 
 It does not currently implement:
@@ -1525,29 +1454,27 @@ FPGA hardware testing
 These are possible future extensions.
 
 The current design is intended as a strong foundational RTL and verification project for learning and interview preparation.
-
 42. Future Improvements
-
 A natural progression after this project would be:
 
 Parameterized Synchronous FIFO
-            |
-            v
+|
+v
 SystemVerilog Assertions
-            |
-            v
+|
+v
 Functional Coverage
-            |
-            v
+|
+v
 Constrained Random Verification
-            |
-            v
+|
+v
 UVM Verification
-            |
-            v
+|
+v
 Asynchronous FIFO
-            |
-            v
+|
+v
 CDC Verification
 
 An asynchronous FIFO would introduce concepts such as:
@@ -1560,15 +1487,12 @@ CDC-safe full/empty generation
 43. Resume Description
 
 Parameterized Synchronous FIFO | SystemVerilog
-
-Designed a parameterized synchronous FIFO with configurable data width and depth, implementing read/write pointers, occupancy tracking, full/empty status, overflow/underflow protection, and simultaneous read/write handling. Developed a SystemVerilog verification environment with directed corner-case tests and a 1000-cycle randomized reference-model scoreboard to verify FIFO ordering, boundary behavior, and simultaneous operations.
-
+- Designed a parameterized synchronous FIFO with configurable data width and depth, separate read/write pointers, occupancy tracking, full/empty generation, synchronous reset, boundary protection, and explicit pointer wraparound for non-power-of-two depths.
+- Developed a self-checking SystemVerilog testbench with directed corner-case tests and a 1000-cycle queue-based randomized scoreboard. Verified FIFO ordering, status flags, occupancy, pointer range, and final drain across four configurations: (DATA_WIDTH, DEPTH) = (8,8), (8,5), (16,5), and (8,1), with zero reported errors in each run.
+Do not add a FIFO-specific claim of completed GTKWave waveform analysis until you have visually inspected the generated VCD files. You can add a waveform-analysis bullet after completing that check.
 44. 30-Second Interview Explanation
-
-I designed a parameterized synchronous FIFO in SystemVerilog where both data width and depth are configurable. The design uses a memory array, separate read and write pointers, and an occupancy counter. Full and empty are generated from the counter. I implemented protection against underflow and overflow and also handled simultaneous read/write operations, including the special case where the FIFO is full and a read and write happen in the same cycle. For verification, I created directed corner-case tests and a 1000-cycle randomized test using an independent SystemVerilog queue as a reference-model scoreboard. I also inspected the important cases using GTKWave.
-
+I implemented a parameterized synchronous FIFO in SystemVerilog with configurable data width and depth. The design uses a memory array, separate read and write pointers, and an occupancy counter to generate full and empty flags. The acceptance logic blocks reads when empty and blocks writes when full, while allowing a simultaneous accepted read and write at full occupancy. I wrote a self-checking testbench with directed corner cases and a 1000-cycle randomized reference-queue scoreboard. I ran it across four width/depth configurations, including non-power-of-two depth five and minimum depth one, and all completed with zero reported errors. The testbench also checks status flags, count, and pointer ranges during random traffic.
 45. Detailed Interview Explanation
-
 If an interviewer asks:
 
 "Explain your FIFO project."
@@ -1577,146 +1501,93 @@ A detailed answer can be structured like this:
 
 Step 1 — Purpose
 
-I implemented a parameterized synchronous FIFO in SystemVerilog.
-
-The purpose was to create a reusable FIFO whose data width and depth can be changed through parameters.
+I implemented a parameterized synchronous FIFO in SystemVerilog. The parameters control the number of bits per word and the number of words that can be stored.
 
 Step 2 — Architecture
 
-The FIFO contains:
+The FIFO contains a memory array, a write pointer, a read pointer, an occupancy counter, and combinational full/empty flags. The read output is registered.
 
-Memory
-Write pointer
-Read pointer
-Occupancy counter
-Full flag
-Empty flag
 Step 3 — Write operation
 
-When:
-
-wr_en = 1
-
-and the FIFO is not full, the input data is written into the memory location indicated by the write pointer.
-
-The pointer then advances.
+A write request is accepted when the FIFO is not full, or when a read is also accepted on the same edge. The input data is stored at the write-pointer location, and the write pointer advances with explicit wraparound.
 
 Step 4 — Read operation
 
-When:
-
-rd_en = 1
-
-and the FIFO is not empty, data is read from the memory location indicated by the read pointer.
-
-The read pointer then advances.
+A read request is accepted only when the FIFO is not empty. The current memory word is copied to the registered output, and the read pointer advances with explicit wraparound.
 
 Step 5 — Occupancy
 
-The counter tracks how many entries are stored.
-
-A write without a read increments the count.
-
-A read without a write decrements the count.
-
-A simultaneous accepted read and write leaves the count unchanged.
+The counter increments for an accepted write only, decrements for an accepted read only, and holds when both or neither are accepted.
 
 Step 6 — Boundary protection
 
-The design prevents:
-
-read when empty
-write when full
-
-unless a simultaneous operation makes the transaction valid.
+A read while empty is rejected. A write while full is rejected unless a read is accepted on the same edge. If both are accepted while full, one old word is read and one new word is written, so occupancy remains at DEPTH.
 
 Step 7 — Parameterization
 
-The design calculates pointer and counter widths using $clog2.
-
-Pointer wrapping is explicitly implemented so that non-power-of-two FIFO depths are also handled correctly.
+The pointer width is based on $clog2(DEPTH) and the count width on $clog2(DEPTH+1), with a minimum width of one bit. The explicit wrap condition supports non-power-of-two depths such as five.
 
 Step 8 — Verification
 
-I created directed tests for important corner cases.
+The testbench applies directed tests, then runs 1000 randomized cycles. It predicts accepted operations using the pre-edge reference-queue size, compares accepted read data, updates the queue by popping before pushing, and checks status flags, DUT count, pointer ranges, and queue capacity. It then drains the remaining reference data and checks the final state.
 
-I then performed 1000 randomized cycles using a SystemVerilog queue as an independent reference model.
+Step 9 — Results and caveats
 
-The scoreboard checks the actual data returned by the DUT against the expected FIFO ordering.
-
-Step 9 — Results
-
-The final simulation passed all directed tests and the randomized scoreboard test.
-
-GTKWave was also used to inspect important FIFO operations.
-
+The testbench passed four tested configurations with zero reported errors. The depth-one run intentionally skips the partial simultaneous test because that test requires at least three entries. The project has not yet been visually reviewed in GTKWave, and the full simultaneous read/write case should still be checked against the read-during-write behavior of any target physical memory primitive.
 46. Final Project Status
 RTL
 
-Complete
-
-The synchronous FIFO RTL has been reviewed and verified.
+Complete for the implemented positive-width, positive-depth synchronous FIFO behavior. No RTL change was required during this verification/documentation update.
 
 Testbench
 
-Complete
-
-Directed tests and randomized scoreboard verification are implemented.
+Complete for the current directed and randomized simulation scope. It uses race-safe reset timing, a common checker/global error counter, and conditional reporting of individual test results.
 
 Randomized Verification
 
-Complete
+Complete for the four configurations listed in Section 35. Each run executed 1000 randomized cycles plus a final drain and reported zero errors.
 
-1000 random cycles were executed successfully.
+Waveform Generation
 
-Waveform Analysis
+Complete. The testbench generated configuration-specific VCD files for the four reported runs.
 
-Complete
+GTKWave Visual Inspection
 
-Important FIFO scenarios were captured using GTKWave.
+Pending. The VCD files have not yet been visually inspected and no waveform screenshots have been captured.
 
 Documentation
 
-Complete
-
-This README documents the design, verification methodology, practical behavior, and interview concepts.
+This README describes the current RTL, testbench, exact verified parameter configurations, commands, and limitations. The companion FIFO_Project_Study_Guide.md is the detailed study/interview reference.
 
 GitHub
 
-The next step is to clean generated files, initialize the Git repository, create the GitHub repository, and push the completed project.
+Before pushing the final project, confirm which generated simulation files you want to track. Keep source, documentation, and any intentionally selected waveform evidence; avoid committing compiled simulator executables.
 
 Final Takeaway
 
-This project demonstrates the complete basic RTL workflow:
+The completed work demonstrates the RTL design and simulation verification flow:
 
 Specification
-     |
-     v
+|
+v
 RTL Design
-     |
-     v
-Testbench
-     |
-     v
+|
+v
+Self-Checking Testbench
+|
+v
 Directed Verification
-     |
-     v
+|
+v
 Randomized Verification
-     |
-     v
-Reference Model / Scoreboard
-     |
-     v
-Waveform Analysis
-     |
-     v
+|
+v
+Queue-Based Reference Model / Scoreboard
+|
+v
+VCD Waveform Generation
+|
+v
 Documentation
-     |
-     v
-GitHub Project
 
-The most important concept is not simply knowing how to write a FIFO.
-
-It is understanding why every part of the FIFO exists, how the design behaves at its boundaries, and how verification proves that the implementation behaves correctly.
-
-That understanding is what makes this project useful for RTL design interviews. 
+GTKWave visual inspection remains a follow-up task.
