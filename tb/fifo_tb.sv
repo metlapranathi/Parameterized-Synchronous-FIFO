@@ -1,34 +1,40 @@
 `timescale 1ns/1ps
 
-module fifo_tb;
+module fifo_tb #(
+    parameter int DATA_WIDTH = 8,
+    parameter int DEPTH      = 8
+);
 
-    // Testbench parameters
-    localparam int DATA_WIDTH = 8;
-    localparam int DEPTH      = 8;
+    localparam int RANDOM_CYCLES = 1000;
 
-    // Clock and reset
     logic clk;
     logic rst;
 
-    // FIFO inputs
     logic                  wr_en;
     logic                  rd_en;
     logic [DATA_WIDTH-1:0] data_in;
 
-    // FIFO outputs
     logic [DATA_WIDTH-1:0] data_out;
-    
-    // Reference queue used by the scoreboard
-    logic [DATA_WIDTH-1:0] expected_queue[$];
-    
     logic                  full;
     logic                  empty;
 
-    // Reference-model operation decisions
-    logic                  accepted_read;
-    logic                  accepted_write;
-    
-// Device Under Test (DUT)
+    // Independent reference model used by the randomized scoreboard.
+    logic [DATA_WIDTH-1:0] expected_queue[$];
+
+    logic accepted_read;
+    logic accepted_write;
+
+    int error_count;
+    int errors_before_test;
+    int basic_words;
+    int i;
+    int pointer_before;
+
+    logic [DATA_WIDTH-1:0] read_data;
+    logic [DATA_WIDTH-1:0] expected_data;
+    logic [DATA_WIDTH-1:0] held_data;
+
+    // Device Under Test (DUT)
     sync_fifo #(
         .DATA_WIDTH(DATA_WIDTH),
         .DEPTH(DEPTH)
@@ -42,16 +48,42 @@ module fifo_tb;
         .full     (full),
         .empty    (empty)
     );
-    
-// Clock generation: 10 ns period
+
+    // 10 ns clock period.
     initial begin
         clk = 1'b0;
         forever #5 clk = ~clk;
     end
 
-// Apply synchronous reset
+    // One checker and one global error counter for every test phase.
+    task automatic check(
+        input logic  condition,
+        input string message
+    );
+        begin
+            if (condition !== 1'b1) begin
+                error_count++;
+                $display("[ERROR] %s", message);
+            end
+        end
+    endtask
+
+    task automatic report_test(
+        input string test_name,
+        input int    previous_error_count
+    );
+        begin
+            if (error_count == previous_error_count)
+                $display("[PASS] %s", test_name);
+            else
+                $display("[FAIL] %s", test_name);
+        end
+    endtask
+
+    // Active-high synchronous reset. Assert and deassert away from posedge.
     task automatic reset_fifo;
         begin
+            @(negedge clk);
             rst     = 1'b1;
             wr_en   = 1'b0;
             rd_en   = 1'b0;
@@ -59,19 +91,18 @@ module fifo_tb;
 
             repeat (2) @(posedge clk);
 
+            @(negedge clk);
             rst = 1'b0;
-
-            @(posedge clk);
         end
     endtask
 
-// Write one data item into the FIFO
-    task automatic fifo_write(input logic [DATA_WIDTH-1:0] data);
+    // Issue one write request and let the DUT sample it at the next posedge.
+    task automatic fifo_write(input logic [DATA_WIDTH-1:0] value);
         begin
             @(negedge clk);
-
             wr_en   = 1'b1;
-            data_in = data;
+            rd_en   = 1'b0;
+            data_in = value;
 
             @(posedge clk);
             #1;
@@ -79,409 +110,409 @@ module fifo_tb;
         end
     endtask
 
-// Read one data item from the FIFO
-    task automatic fifo_read(output logic [DATA_WIDTH-1:0] data);
+    // Issue one read request and sample the registered output after NBA updates.
+    task automatic fifo_read(output logic [DATA_WIDTH-1:0] value);
         begin
             @(negedge clk);
-
+            wr_en = 1'b0;
             rd_en = 1'b1;
 
             @(posedge clk);
-            #1; 
-
-            data = data_out;
-
+            #1;
+            value = data_out;
             rd_en = 1'b0;
         end
     endtask
 
-// Main test sequence
+    // Issue simultaneous read and write requests on the same clock edge.
+    task automatic fifo_simultaneous(
+        input logic [DATA_WIDTH-1:0] write_value
+    );
+        begin
+            @(negedge clk);
+            wr_en   = 1'b1;
+            rd_en   = 1'b1;
+            data_in = write_value;
+
+            @(posedge clk);
+            #1;
+            wr_en = 1'b0;
+            rd_en = 1'b0;
+        end
+    endtask
+
+    // Check externally visible status plus the internal count as a debug aid.
+    // The reference queue, not DUT internals, decides expected read/write acceptance.
+    task automatic check_reference_state;
+        begin
+            check(
+                empty === (expected_queue.size() == 0),
+                $sformatf("Empty mismatch: queue_size=%0d, empty=%b",
+                           expected_queue.size(), empty)
+            );
+
+            check(
+                full === (expected_queue.size() == DEPTH),
+                $sformatf("Full mismatch: queue_size=%0d, full=%b",
+                           expected_queue.size(), full)
+            );
+
+            check(
+                int'(dut.count) == expected_queue.size(),
+                $sformatf("Internal count mismatch: DUT=%0d, model=%0d",
+                           dut.count, expected_queue.size())
+            );
+
+            check(
+                int'(dut.wr_ptr) < DEPTH,
+                $sformatf("Write pointer out of range: %0d", dut.wr_ptr)
+            );
+
+            check(
+                int'(dut.rd_ptr) < DEPTH,
+                $sformatf("Read pointer out of range: %0d", dut.rd_ptr)
+            );
+        end
+    endtask
+
+    // Main test sequence.
     initial begin
-        logic [DATA_WIDTH-1:0] read_data;
-        int randomized_error_count;
-        
-        $dumpfile("sim/fifo_wave.vcd");
+        // Initialize all testbench-driven signals before the first reset.
+        rst          = 1'b0;
+        wr_en        = 1'b0;
+        rd_en        = 1'b0;
+        data_in      = '0;
+        error_count  = 0;
+        read_data    = '0;
+        expected_data = '0;
+        held_data    = '0;
+
+        if (DATA_WIDTH < 1 || DEPTH < 1)
+            $fatal(1, "DATA_WIDTH and DEPTH must both be positive");
+
+        if ((DATA_WIDTH == 8) && (DEPTH == 8))
+            $dumpfile("sim/fifo_wave.vcd");
+        else
+            $dumpfile($sformatf("sim/fifo_wave_d%0d_w%0d.vcd", DEPTH, DATA_WIDTH));
         $dumpvars(0, fifo_tb);
-        
-        // Initialize signals
-        rst     = 1'b0;
-        wr_en   = 1'b0;
-        rd_en   = 1'b0;
-        data_in = '0;
 
         $display("========================================");
-        $display("      PARAMETERIZED FIFO TEST");
+        $display("       PARAMETERIZED FIFO TEST");
         $display("========================================");
         $display("DATA_WIDTH = %0d", DATA_WIDTH);
         $display("DEPTH      = %0d", DEPTH);
 
-        // Reset FIFO
+        // ------------------------------------------------------------
+        // Test 1: Reset behavior
+        // ------------------------------------------------------------
+        errors_before_test = error_count;
         reset_fifo();
 
-        // Check reset state
-        if (!empty)
-            $error("FIFO should be EMPTY after reset");
+        check(empty === 1'b1, "FIFO should be empty after reset");
+        check(full  === 1'b0, "FIFO should not be full after reset");
+        check(int'(dut.count) == 0, "Count should be zero after reset");
+        check(int'(dut.wr_ptr) == 0, "Write pointer should be zero after reset");
+        check(int'(dut.rd_ptr) == 0, "Read pointer should be zero after reset");
+        check(data_out === '0, "data_out should be zero after reset");
+        report_test("Reset test", errors_before_test);
 
-        if (full)
-            $error("FIFO should NOT be FULL after reset");
+        // ------------------------------------------------------------
+        // Test 2: Basic write/read ordering
+        // Use no more than four entries so this test also works at small depths.
+        // ------------------------------------------------------------
+        errors_before_test = error_count;
+        basic_words = (DEPTH < 4) ? DEPTH : 4;
 
-        $display("[PASS] Reset test");
+        for (i = 0; i < basic_words; i++) begin
+            expected_data = 10 + (i * 10);
+            fifo_write(expected_data);
+        end
 
-        // Basic write test
-        fifo_write(8'd10);
-        fifo_write(8'd20);
-        fifo_write(8'd30);
-        fifo_write(8'd40);
+        check(int'(dut.count) == basic_words,
+              "Count mismatch after basic writes");
+        check(full === (basic_words == DEPTH),
+              "Full flag mismatch after basic writes");
 
-        $display("[PASS] Basic write test");
+        for (i = 0; i < basic_words; i++) begin
+            expected_data = 10 + (i * 10);
+            fifo_read(read_data);
+            check(read_data === expected_data,
+                  $sformatf("Basic ordering mismatch: expected=%0d got=%0d",
+                            expected_data, read_data));
+        end
+
+        check(empty === 1'b1, "FIFO should be empty after basic reads");
+        report_test("Basic write/read ordering test", errors_before_test);
+
+        // ------------------------------------------------------------
+        // Test 3: Reset while data is stored. The FIFO becomes logically
+        // empty; the memory array itself is intentionally not reset.
+        // ------------------------------------------------------------
+        errors_before_test = error_count;
+        for (i = 0; i < ((DEPTH < 2) ? DEPTH : 2); i++) begin
+            expected_data = 31 + i;
+            fifo_write(expected_data);
+        end
+        check(
+            int'(dut.count) == ((DEPTH < 2) ? DEPTH : 2),
+            "Expected stored data before reset-while-nonempty"
+        );
+
+        reset_fifo();
+        check(empty === 1'b1,
+              "FIFO should become empty after reset while nonempty");
+        check(full === 1'b0,
+              "FIFO should not be full after reset while nonempty");
+        check(int'(dut.count) == 0,
+              "Count should clear after reset while nonempty");
+        check(int'(dut.wr_ptr) == 0,
+              "Write pointer should clear after reset while nonempty");
+        check(int'(dut.rd_ptr) == 0,
+              "Read pointer should clear after reset while nonempty");
+        check(data_out === '0,
+              "data_out should clear after reset while nonempty");
+        report_test("Reset while nonempty test", errors_before_test);
+
+        // ------------------------------------------------------------
+        // Test 4: Read while empty; output and read pointer must hold.
+        // ------------------------------------------------------------
+        errors_before_test = error_count;
+        held_data = data_out;
+        pointer_before = int'(dut.rd_ptr);
 
         fifo_read(read_data);
-        if (read_data !== 8'd10)
-            $error("Expected 10, got %0d", read_data);
 
-        fifo_read(read_data);
-        if (read_data !== 8'd20)
-            $error("Expected 20, got %0d", read_data);
+        check(empty === 1'b1, "FIFO should remain empty after invalid read");
+        check(int'(dut.count) == 0, "Count changed during read-while-empty");
+        check(int'(dut.rd_ptr) == pointer_before,
+              "Read pointer changed during read-while-empty");
+        check(data_out === held_data,
+              "data_out should hold its previous value after invalid read");
+        check(read_data === held_data,
+              "Read task sampled an unexpected value during invalid read");
+        report_test("Read while empty test", errors_before_test);
 
-        fifo_read(read_data);
-        if (read_data !== 8'd30)
-            $error("Expected 30, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd40)
-            $error("Expected 40, got %0d", read_data);
-
-        $display("[PASS] FIFO ordering test");
-
-        // FIFO should now be empty
-        if (!empty)
-            $error("FIFO should be EMPTY after reading all data");
-
-        $display("[PASS] Empty flag test");
-
-        $display("========================================");
-        $display("       BASIC TESTS COMPLETE");
-        $display("========================================");
-
-// ====================================================
-        // CORNER CASE TESTS
-        // ====================================================
-
-        // Test 1: Read while EMPTY
+        // ------------------------------------------------------------
+        // Test 5: Fill to capacity, reject extra write, then drain in order.
+        // Also exercises pointer wraparound for non-power-of-two depths.
+        // ------------------------------------------------------------
+        errors_before_test = error_count;
         reset_fifo();
 
-        @(negedge clk);
-        rd_en = 1'b1;
+        for (i = 0; i < DEPTH; i++) begin
+            expected_data = i + 1;
+            fifo_write(expected_data);
+        end
 
-        @(posedge clk);
-        #1;
+        check(full === 1'b1, "FIFO should be full after DEPTH accepted writes");
+        check(int'(dut.count) == DEPTH, "Count should equal DEPTH when full");
 
-        if (!empty)
-            $error("FIFO should remain EMPTY after invalid read");
+        pointer_before = int'(dut.wr_ptr);
+        fifo_write('1);
 
-        if (dut.count !== 0)
-            $error("Count changed during invalid read");
+        check(full === 1'b1, "FIFO should remain full after rejected write");
+        check(int'(dut.count) == DEPTH,
+              "Count changed during write-while-full");
+        check(int'(dut.wr_ptr) == pointer_before,
+              "Write pointer changed during write-while-full");
 
-        rd_en = 1'b0;
+        for (i = 0; i < DEPTH; i++) begin
+            expected_data = i + 1;
+            fifo_read(read_data);
+            check(read_data === expected_data,
+                  $sformatf("Full/drain ordering mismatch: expected=%0d got=%0d",
+                            expected_data, read_data));
+        end
 
-        $display("[PASS] Read while empty test");
+        check(empty === 1'b1, "FIFO should be empty after full drain");
+        report_test("Fill, overflow protection, wraparound and drain test",
+                    errors_before_test);
 
-        // Test 2: Fill FIFO completely
-        fifo_write(8'd1);
-        fifo_write(8'd2);
-        fifo_write(8'd3);
-        fifo_write(8'd4);
-        fifo_write(8'd5);
-        fifo_write(8'd6);
-        fifo_write(8'd7);
-        fifo_write(8'd8);
+        // ------------------------------------------------------------
+        // Test 6: Simultaneous read/write while partially occupied.
+        // DEPTH must be at least 3 to start with two entries and free space.
+        // ------------------------------------------------------------
+        if (DEPTH >= 3) begin
+            errors_before_test = error_count;
+            reset_fifo();
 
-        if (!full)
-            $error("FIFO should be FULL after 8 writes");
+            fifo_write(55);
+            fifo_write(66);
+            fifo_simultaneous(77);
 
-        if (dut.count !== DEPTH)
-            $error("Expected count=%0d, got %0d", DEPTH, dut.count);
+            expected_data = 55;
+            check(data_out === expected_data,
+                  "Partial simultaneous operation should return 55");
+            check(int'(dut.count) == 2,
+                  "Count should remain two during partial simultaneous operation");
 
-        $display("[PASS] Full flag test");
+            fifo_read(read_data);
+            expected_data = 66;
+            check(read_data === expected_data,
+                  "Expected 66 after partial simultaneous operation");
 
-        // Test 3: Write while FULL
-        fifo_write(8'd99);
+            fifo_read(read_data);
+            expected_data = 77;
+            check(read_data === expected_data,
+                  "Expected 77 as newest word after partial simultaneous operation");
 
-        if (dut.count !== DEPTH)
-            $error("Count changed during invalid write while full");
+            check(empty === 1'b1,
+                  "FIFO should be empty after partial simultaneous test");
+            report_test("Partial simultaneous read/write test", errors_before_test);
+        end
+        else begin
+            $display("[SKIP] Partial simultaneous test requires DEPTH >= 3");
+        end
 
-        if (!full)
-            $error("FIFO should remain FULL after invalid write");
+        // ------------------------------------------------------------
+        // Test 7: Simultaneous read/write while empty.
+        // The read is rejected and only the write is accepted.
+        // ------------------------------------------------------------
+        errors_before_test = error_count;
+        reset_fifo();
+        held_data = data_out;
 
-        $display("[PASS] Write while full test");
+        fifo_simultaneous(88);
 
-        // Test 4: Read all data after full
+        check(int'(dut.count) == 1,
+              "Empty simultaneous operation should leave one stored word");
+        check(empty === 1'b0,
+              "FIFO should no longer be empty after accepted write");
+        check(data_out === held_data,
+              "Output should hold because read was rejected while empty");
+        check(int'(dut.rd_ptr) == 0,
+              "Read pointer should not advance during empty simultaneous operation");
+
         fifo_read(read_data);
-        if (read_data !== 8'd1)
-            $error("Expected 1, got %0d", read_data);
+        expected_data = 88;
+        check(read_data === expected_data,
+              "Expected 88 after empty simultaneous operation");
+        check(empty === 1'b1,
+              "FIFO should be empty after reading the inserted word");
+        report_test("Empty simultaneous read/write test", errors_before_test);
 
-        fifo_read(read_data);
-        if (read_data !== 8'd2)
-            $error("Expected 2, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd3)
-            $error("Expected 3, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd4)
-            $error("Expected 4, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd5)
-            $error("Expected 5, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd6)
-            $error("Expected 6, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd7)
-            $error("Expected 7, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd8)
-            $error("Expected 8, got %0d", read_data);
-
-        if (!empty)
-            $error("FIFO should be EMPTY after reading all entries");
-
-        $display("[PASS] Full-to-empty test");
-
-        // Test 5: Simultaneous READ + WRITE
+        // ------------------------------------------------------------
+        // Test 8: Simultaneous read/write while full.
+        // The oldest item is read and the new item is appended.
+        // ------------------------------------------------------------
+        errors_before_test = error_count;
         reset_fifo();
 
-        fifo_write(8'd55);
-        fifo_write(8'd66);
+        for (i = 0; i < DEPTH; i++) begin
+            expected_data = i + 1;
+            fifo_write(expected_data);
+        end
 
-        @(negedge clk);
+        check(full === 1'b1,
+              "FIFO should be full before full simultaneous read/write");
 
-        wr_en   = 1'b1;
-        rd_en   = 1'b1;
-        data_in = 8'd77;
+        fifo_simultaneous(99);
 
-        @(posedge clk);
-        #1;
+        expected_data = 1;
+        check(data_out === expected_data,
+              "Full simultaneous operation should return the oldest word");
+        check(full === 1'b1,
+              "FIFO should remain full after full simultaneous read/write");
+        check(int'(dut.count) == DEPTH,
+              "Count should remain DEPTH during full simultaneous read/write");
 
-        if (data_out !== 8'd55)
-            $error("Expected simultaneous read data 55, got %0d", data_out);
-
-        if (dut.count !== 2)
-            $error("Count should remain 2 during simultaneous read/write");
-
-        wr_en = 1'b0;
-        rd_en = 1'b0;
-
-        fifo_read(read_data);
-
-        if (read_data !== 8'd66)
-            $error("Expected 66 after simultaneous read/write, got %0d", read_data);
-
-        fifo_read(read_data);
-
-        if (read_data !== 8'd77)
-            $error("Expected 77 after simultaneous read/write, got %0d", read_data);
-
-        if (!empty)
-            $error("FIFO should be EMPTY after simultaneous R/W test");
-
-        $display("[PASS] Simultaneous read/write test");
-
-        // Test 6: Empty + simultaneous READ/WRITE
-        reset_fifo();
-
-        @(negedge clk);
-
-        wr_en   = 1'b1;
-        rd_en   = 1'b1;
-        data_in = 8'd88;
-
-        @(posedge clk);
-        #1;
-
-        if (dut.do_write !== 1'b1)
-            $error("Write SHOULD occur during empty simultaneous R/W");
-
-        if (dut.count !== 1)
-            $error("Expected count=1 after empty simultaneous R/W");
-
-        wr_en = 1'b0;
-        rd_en = 1'b0;
+        for (i = 1; i < DEPTH; i++) begin
+            expected_data = i + 1;
+            fifo_read(read_data);
+            check(read_data === expected_data,
+                  $sformatf("Full simultaneous drain mismatch: expected=%0d got=%0d",
+                            expected_data, read_data));
+        end
 
         fifo_read(read_data);
+        expected_data = 99;
+        check(read_data === expected_data,
+              "Newest replacement word should be read last");
+        check(empty === 1'b1,
+              "FIFO should be empty after full simultaneous test drain");
+        report_test("Full simultaneous read/write test", errors_before_test);
 
-        if (read_data !== 8'd88)
-            $error("Expected 88 after empty simultaneous R/W, got %0d", read_data);
-
-        $display("[PASS] Empty simultaneous read/write test");
-
-        // Test 7: FULL + simultaneous READ/WRITE
-        reset_fifo();
-
-        // Fill FIFO completely
-        fifo_write(8'd1);
-        fifo_write(8'd2);
-        fifo_write(8'd3);
-        fifo_write(8'd4);
-        fifo_write(8'd5);
-        fifo_write(8'd6);
-        fifo_write(8'd7);
-        fifo_write(8'd8);
-
-        if (!full)
-            $error("FIFO should be FULL before simultaneous R/W");
-
-        // Read oldest item and write new item at the same time
-        @(negedge clk);
-
-        wr_en   = 1'b1;
-        rd_en   = 1'b1;
-        data_in = 8'd99;
-
-        @(posedge clk);
-        #1;
-
-        if (data_out !== 8'd1)
-            $error("Expected 1 during full simultaneous R/W, got %0d", data_out);
-
-        if (dut.count !== DEPTH)
-            $error("Count should remain %0d during full simultaneous R/W, got %0d",
-                   DEPTH, dut.count);
-
-        if (!full)
-            $error("FIFO should remain FULL after full simultaneous R/W");
-
-        wr_en = 1'b0;
-        rd_en = 1'b0;
-
-        // Verify remaining order: 2..8, then 99
-        fifo_read(read_data);
-        if (read_data !== 8'd2)
-            $error("Expected 2, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd3)
-            $error("Expected 3, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd4)
-            $error("Expected 4, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd5)
-            $error("Expected 5, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd6)
-            $error("Expected 6, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd7)
-            $error("Expected 7, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd8)
-            $error("Expected 8, got %0d", read_data);
-
-        fifo_read(read_data);
-        if (read_data !== 8'd99)
-            $error("Expected 99, got %0d", read_data);
-
-        if (!empty)
-            $error("FIFO should be EMPTY after full simultaneous R/W test");
-
-        $display("[PASS] Full simultaneous read/write test");
-        
-        // Test 8: Randomized testing with reference scoreboard
+        // ------------------------------------------------------------
+        // Test 9: 1000-cycle randomized reference-model scoreboard.
+        // Acceptance is predicted from PRE-EDGE reference queue occupancy.
+        // ------------------------------------------------------------
+        errors_before_test = error_count;
         reset_fifo();
         expected_queue.delete();
 
-        randomized_error_count = 0;
-
-        repeat (1000) begin
+        for (i = 0; i < RANDOM_CYCLES; i++) begin
             @(negedge clk);
 
             wr_en   = $urandom_range(0, 1);
             rd_en   = $urandom_range(0, 1);
-            data_in = $urandom_range(0, 255);
+            data_in = $urandom; // Random 32-bit value, truncated to DATA_WIDTH.
 
-            // Capture FIFO state BEFORE the clock edge.
-            // Independent reference-model acceptance rules.
+            // Predict accepted operations using the pre-edge reference state.
             accepted_read  = rd_en && (expected_queue.size() > 0);
-            accepted_write = wr_en && ((expected_queue.size() < DEPTH) || accepted_read);
+            accepted_write = wr_en &&
+                             ((expected_queue.size() < DEPTH) || accepted_read);
+
+            // Save the expected front word before the active edge/model update.
+            if (accepted_read)
+                expected_data = expected_queue[0];
 
             @(posedge clk);
-            #1;
+            #1; // Allow DUT nonblocking assignments to settle.
 
-            // A read returns the oldest item.
             if (accepted_read) begin
-                if (expected_queue.size() == 0) begin
-                    $error("Scoreboard error: DUT accepted a read from an empty reference queue");
-                    randomized_error_count++;
-                end
-                else begin
-                    if (data_out !== expected_queue[0]) begin
-                        $error("Scoreboard mismatch: expected %0d, got %0d",
-                               expected_queue[0], data_out);
-                        randomized_error_count++;
-                    end
-
-                    void'(expected_queue.pop_front());
-                end
+                check(data_out === expected_data,
+                      $sformatf("Random read mismatch at cycle %0d: expected=%0d got=%0d",
+                                i, expected_data, data_out));
+                void'(expected_queue.pop_front());
             end
 
-            // A write appends the new item after the accepted read.
+            // Pop first, then append the newly accepted write.
             if (accepted_write)
                 expected_queue.push_back(data_in);
 
-            // The reference model must never exceed FIFO capacity.
-            if (expected_queue.size() > DEPTH) begin
-                $error("Scoreboard overflow: queue size=%0d, DEPTH=%0d",
-                       expected_queue.size(), DEPTH);
-                randomized_error_count++;
-            end
+            check(expected_queue.size() <= DEPTH,
+                  $sformatf("Reference queue exceeded capacity at cycle %0d", i));
+
+            // Compare post-edge DUT status with the updated reference model.
+            check_reference_state();
         end
 
-        // Stop all random enables before draining.
+        // Stop random traffic before the final drain.
         wr_en = 1'b0;
         rd_en = 1'b0;
 
-        // Drain remaining expected data.
         while (expected_queue.size() > 0) begin
+            expected_data = expected_queue[0];
             fifo_read(read_data);
 
-            if (read_data !== expected_queue[0]) begin
-                $error("Scoreboard drain mismatch: expected %0d, got %0d",
-                       expected_queue[0], read_data);
-                randomized_error_count++;
-            end
-
+            check(read_data === expected_data,
+                  $sformatf("Final drain mismatch: expected=%0d got=%0d",
+                            expected_data, read_data));
             void'(expected_queue.pop_front());
+            check_reference_state();
         end
 
-        if (!empty) begin
-            $error("FIFO should be empty after scoreboard drain");
-            randomized_error_count++;
-        end
+        check(empty === 1'b1, "FIFO should be empty after final scoreboard drain");
+        check(full === 1'b0, "FIFO should not be full after final scoreboard drain");
+        report_test("1000-cycle randomized scoreboard and final drain", errors_before_test);
 
-        if (randomized_error_count == 0)
-            $display("[PASS] Randomized scoreboard test");
-        else
-            $display("[FAIL] Randomized scoreboard test: %0d error(s)",
-                     randomized_error_count);
-        
-        $display("=======================================");
-        if (randomized_error_count == 0)
+        // ------------------------------------------------------------
+        // Final result: every directed and randomized check contributes
+        // to the same error_count.
+        // ------------------------------------------------------------
+        $display("========================================");
+        if (error_count == 0) begin
             $display("[PASS] ALL TESTS PASSED");
-        else
-            $display("[FAIL] TESTS FAILED: %0d randomized error(s)", randomized_error_count);
-        $display("=======================================");
-        $finish;
-    
-end
+            $display("Configuration: DATA_WIDTH=%0d DEPTH=%0d",
+                     DATA_WIDTH, DEPTH);
+            $display("Randomized cycles: %0d", RANDOM_CYCLES);
+            $display("Total errors: %0d", error_count);
+            $display("========================================");
+            $finish;
+        end
+        else begin
+            $fatal(1, "[FAIL] FIFO TESTS FAILED: %0d error(s)", error_count);
+        end
+    end
+
 endmodule
